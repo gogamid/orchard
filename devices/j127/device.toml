@@ -14,25 +14,24 @@ chip = 0x8001
 board = 0x08
 
 [boot]
-methods = ["checkm8-pongo"] # palera1n's device list (palera.in); not run with Orchard yet.
+methods = ["checkm8-pongo"] # Booted RAM hardware-check via palera1n on macOS (2026-12-02).
 
 [kernel]
 platform = "apple-16k"
 dtb = "s8001-j127" # arch/arm64/boot/dts/apple/<dtb>.dtb
 
 [firmware]
-recipe = "firmware.json" # Pins this board's public IPSW; converts nothing until bring-up needs it.
+recipe = "firmware.json"
 
 [support]
 status = "supported"
+tested_by = ["gogamid"] # RAM hardware-check on iPad6,3 (128 GB), kernel b3cb1488c943 (2026-12-02).
 
-# States: working, untested, missing, none (features.toml). Nothing here has run on
-# this board with Orchard: "untested" means a driver binds in its device tree
-# (tools/catalog/drivers.json), plus the display's boot console.
+# States: working, untested, missing, none (features.toml).
 [features]
-display = "untested"
+display = "untested" # DRM connector and fb0 enumerated; display output not visually verified.
 screen_off = "missing"
-backlight = "untested"
+backlight = "working" # Set to 511/2047 and restored to 1539 in RAM hardware-check.
 gpu_desktop = "missing"
 touch = "missing"
 buttons = "untested"
@@ -40,19 +39,19 @@ accelerometer = "missing"
 gyroscope = "missing"
 light_sensor = "missing"
 touch_id = "missing"
-storage_read = "missing"
-storage_write = "missing"
-wifi = "missing"
-bluetooth_input = "missing"
-bluetooth_audio = "missing"
+storage_read = "working" # 128 GB NVMe, two 1 GiB reads; all namespaces and partitions read-only and unmounted.
+storage_write = "missing" # The S8001 host keeps the disk read-only pending write qualification.
+wifi = "untested" # BCM4355B3 firmware loaded and scan found 9 networks; association not tested.
+bluetooth_input = "untested" # BCM4355B3 hci0 registered without HCI errors; input pairing not tested.
+bluetooth_audio = "untested" # Controller registered; audio pairing and playback not tested.
 cellular = "missing"
-battery = "missing"
+battery = "working" # Ten consecutive readings of status, capacity, voltage, current and temperature.
 charging = "missing"
 charging_control = "missing"
 suspend = "untested"
 resume = "untested"
-usb_serial = "untested"
-usb_network = "untested"
+usb_serial = "untested" # macOS enumerated the CDC ACM port; serial shell not exercised.
+usb_network = "working" # USB NCM at 172.16.42.1; orchard exec over SSH ran the RAM hardware check.
 usb_host = "missing"
 audio_output = "missing"
 audio_input = "missing"

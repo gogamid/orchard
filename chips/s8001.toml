@@ -13,5 +13,5 @@ stages = ["iBSS", "iBEC"]
 
 [evidence]
 page_size = "xnu-6153.141.1 osfmk/arm/proc_reg.h"
-platform = "xnu-6153.141.1; verified running apple-16k kernel 7.3.0-rc1 on j128 (2026-11-30)"
+platform = "xnu-6153.141.1; verified running apple-16k kernel 7.3.0-rc1 on j128 (2026-11-30) and j127 (2026-12-02)"
 stages = "remote_boot two-stage CPID list"
