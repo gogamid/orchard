@@ -1,0 +1,75 @@
+name: J127 storage test
+
+on:
+  push:
+    branches: [j127-bring-up]
+    paths: [.github/workflows/j127-storage-test.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: bash
+    env:
+      ORCHARD_BUILD_NATIVE: '1'
+      ORCHARD_BUILD_ENV_ID: debian-bookworm-arm64-llvm19
+      ORCHARD_CACHE_DIR: ${{ github.workspace }}/orchard/out/cache
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates curl git python3
+      - uses: actions/checkout@v4
+        with:
+          path: orchard
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gogamid/linux
+          ref: d4d4805cdf40137dc4b7acb31ac30c4c7732cee3
+          path: linux
+          persist-credentials: false
+      - name: Install Orchard CLI and kernel toolchain
+        working-directory: orchard
+        run: |
+          mkdir -p "$RUNNER_TEMP/orchard-bin"
+          (
+            cd "$RUNNER_TEMP/orchard-bin"
+            release=https://github.com/OrchardLinux/tools/releases/download/v0.3.14
+            curl -fsSLO "$release/SHA256SUMS"
+            curl -fsSLO "$release/orchard-linux-aarch64"
+            grep -E '[[:space:]](\./)?orchard-linux-aarch64$' SHA256SUMS | sha256sum --check
+            install -m 755 orchard-linux-aarch64 orchard
+          )
+          printf '%s\n' "$RUNNER_TEMP/orchard-bin" >> "$GITHUB_PATH"
+          bash kernel/install-toolchain
+      - uses: actions/cache/restore@v4
+        with:
+          path: orchard/out/cache/ccache/kernel
+          key: j127-storage-ccache-${{ github.sha }}
+          restore-keys: |
+            j127-storage-ccache-
+            kernel-ccache-v1-apple-16k-
+      - name: Build the experimental apple-16k kernel
+        working-directory: orchard
+        run: |
+          bin/orchard build --device j127 --cache "$ORCHARD_CACHE_DIR" \
+            --kernel "$GITHUB_WORKSPACE/linux" ./examples/hardware-check
+          build=examples/hardware-check/out/apple-16k
+          kernel_image=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["kernel"])' "$build/run.toml")
+          kernel_dir=$(dirname "$kernel_image")
+          test -s "$kernel_dir/Image.gz"
+          test -s "$kernel_dir/dtbs/s8001-j127.dtb"
+          # Orchard on the Mac can assemble the RAM image directly from this bundle.
+          tar -C "$kernel_dir" -czf "$PWD/out/j127-storage-test-kernel.tar.gz" \
+            Image.gz dtbs kernel.release lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j127-storage-test-kernel
+          path: orchard/out/j127-storage-test-kernel.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
