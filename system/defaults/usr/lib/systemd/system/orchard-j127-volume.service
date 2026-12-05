@@ -1,0 +1,14 @@
+[Unit]
+Description=J127 speaker gain from the volume buttons
+Documentation=https://github.com/OrchardLinux/orchard
+After=sound.target
+ConditionPathExists=/proc/device-tree/compatible
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/orchard/j127-volume-keys
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

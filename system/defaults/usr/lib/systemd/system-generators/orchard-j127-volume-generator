@@ -1,0 +1,8 @@
+#!/bin/sh
+# Enable orchard-j127-volume.service on the iPad Pro 9.7-inch (J127) only: its
+# volume buttons drive the four MAX98721 speaker gains, which a generic desktop
+# mixer does not know. The platform layer holds no symlinks, so the generator
+# adds the wants link at boot.
+grep -qsz '^apple,j127$' /proc/device-tree/compatible || exit 0
+mkdir -p "$1/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/orchard-j127-volume.service "$1/multi-user.target.wants/orchard-j127-volume.service"

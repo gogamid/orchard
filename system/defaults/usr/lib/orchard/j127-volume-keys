@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+#
+# Adjust the J127 speaker gain from its volume buttons.
+#
+# The four MAX98721 amplifiers behind the S8001 Speakers card have one ALSA
+# control each (CN/FH Left/Right Speaker Volume). No desktop mixer writes
+# those raw gains, so a volume-button press changes PipeWire's software volume
+# and leaves the amplifiers at whatever level was last stored. This daemon
+# listens to the gpio-keys device and moves all four controls together, clamped
+# to the 0..12 range measured safe on J127. It never runs alsactl: the gain is
+# kernel state and is re-applied by alsa-restore.service at boot.
+#
+# It does not grab the input device, so the desktop still sees the keys. The
+# unit is enabled by orchard-j127-volume-generator on apple,j127 only.
+
+import glob
+import os
+import re
+import select
+import struct
+import subprocess
+import sys
+import time
+
+CONTROLS = (
+    'CN Left Speaker Volume',
+    'CN Right Speaker Volume',
+    'FH Left Speaker Volume',
+    'FH Right Speaker Volume',
+)
+# Measured safe ceiling on J127. The amplifier's own limit (0x16) is higher,
+# but 12 is the highest level verified clean on all four speakers.
+MAX_GAIN = 12
+
+EV_SYN = 0
+EV_KEY = 1
+KEY_VOLUMEDOWN = 114
+KEY_VOLUMEUP = 115
+KEY_PRESS = 1
+EVENT = struct.Struct('llHHi')  # struct input_event on 64-bit Linux
+
+
+def log(message):
+    print(f'j127-volume: {message}', flush=True)
+
+
+def find_event_device():
+    """The /dev/input/eventN node of the gpio-keys device, or None."""
+    name = None
+    handlers = ''
+    devices = []
+
+    def finish():
+        nonlocal name, handlers
+        if name is not None:
+            devices.append((name, handlers))
+        name = None
+        handlers = ''
+
+    try:
+        with open('/proc/bus/input/devices', encoding='utf-8') as listing:
+            for line in listing:
+                if line.startswith('N: Name='):
+                    name = line.split('=', 1)[1].strip().strip('"')
+                elif line.startswith('H: Handlers='):
+                    handlers = line.split('=', 1)[1]
+                elif not line.strip():
+                    finish()
+            finish()
+    except OSError:
+        return None
+
+    for device_name, device_handlers in devices:
+        if 'gpio-keys' not in device_name.lower():
+            continue
+        for handler in device_handlers.split():
+            if handler.startswith('event'):
+                path = '/dev/input/' + handler
+                if os.path.exists(path):
+                    return path
+    return None
+
+
+def amixer(card, *args):
+    return subprocess.run(
+        ('amixer', '-c', str(card)) + args,
+        capture_output=True, text=True, check=False, env={**os.environ, 'LC_ALL': 'C'})
+
+
+def card_with_controls():
+    """Index of the card that has all four speaker controls, or None."""
+    try:
+        with open('/proc/asound/cards', encoding='utf-8') as cards:
+            indexes = re.findall(r'^\s*(\d+)\s+\[', cards.read(), re.MULTILINE)
+    except OSError:
+        return None
+
+    for index in indexes:
+        if all(amixer(index, 'sget', control).returncode == 0 for control in CONTROLS):
+            return index
+    return None
+
+
+def read_gain(card, control):
+    result = amixer(card, 'sget', control)
+    if result.returncode != 0:
+        return None
+    match = re.search(r'Playback\s+(\d+)\s+\[', result.stdout)
+    return int(match.group(1)) if match else None
+
+
+def set_gain(card, gain):
+    for control in CONTROLS:
+        result = amixer(card, 'sset', control, str(gain))
+        if result.returncode != 0:
+            log(f'{control}: {result.stderr.strip()}')
+            return False
+    return True
+
+
+def step(card, delta):
+    gains = [read_gain(card, control) for control in CONTROLS]
+    gains = [gain for gain in gains if gain is not None]
+    if not gains:
+        return
+    gain = min(max(gains[0] + delta, 0), MAX_GAIN)
+    if set_gain(card, gain):
+        log(f'gain {gain}')
+
+
+def read_events(path):
+    card = card_with_controls()
+    if card is None:
+        log('S8001 Speakers card has no speaker controls yet')
+    with open(path, 'rb', buffering=0) as events:
+        while True:
+            ready, _, _ = select.select([events], [], [], 5)
+            if not ready:
+                continue
+            data = events.read(EVENT.size * 64)
+            if not data:
+                raise OSError('input device closed')
+            for offset in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, kind, code, value = EVENT.unpack_from(data, offset)
+                if kind != EV_KEY or value != KEY_PRESS:
+                    continue
+                if code not in (KEY_VOLUMEDOWN, KEY_VOLUMEUP):
+                    continue
+                if card is None:
+                    card = card_with_controls()
+                    if card is None:
+                        continue
+                step(card, 1 if code == KEY_VOLUMEUP else -1)
+
+
+def main():
+    while True:
+        path = find_event_device()
+        if path is None:
+            time.sleep(1)
+            continue
+        try:
+            log(f'watching {path}')
+            read_events(path)
+        except OSError as error:
+            log(f'{path}: {error}')
+            time.sleep(1)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)
