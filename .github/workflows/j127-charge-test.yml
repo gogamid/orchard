@@ -35,6 +35,15 @@ jobs:
           ref: 990d8f44ea7b476baf28e8661f0fe1dc1bc8d923
           path: linux
           persist-credentials: false
+      - name: Add the J127 NVMe write patch
+        working-directory: linux
+        run: |
+          # The internal root mounts writable only with this (storage-test baa8e5f0,
+          # one commit on the same pin): nvme-pci apple-ans S8001 namespace writes.
+          curl -fsSL "https://github.com/gogamid/linux/compare/33fa48a3e9007dca7a49f9abe3215c3adae09a99...baa8e5f078b8617c2460e568154ccc7940ac7655.diff" -o /tmp/j127-nvme-write.diff
+          git apply --check /tmp/j127-nvme-write.diff
+          git apply /tmp/j127-nvme-write.diff
+          git diff --stat
       - name: Install Orchard CLI and kernel toolchain
         working-directory: orchard
         run: |
