@@ -29,42 +29,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          # OrchardLinux/linux#134 head (s8001-m4): VXD video, SmartIO DMA,
-          # MCA audio for S8001, stacked on #118 (M3) and the #133 ps_dwi fix.
-          repository: danlovaj/linux
-          ref: 1c554b7b515593149f5e0111390e53e70d1413c6
+          # j127-combined: linux#134 head (s8001-m4 audio/video) + linux#136
+          # charging commits (merge-resolved) + J127 NVMe write (baa8e5f0)
+          # + J127 audio enables. Built locally, pushed to the fork.
+          repository: gogamid/linux
+          ref: j127-combined
           path: linux
           persist-credentials: false
-      - name: Stack Lightning charging (linux#136)
-        working-directory: linux
-        run: |
-          git config user.name j127-ci
-          git config user.email ci@example.invalid
-          git fetch --no-tags --depth 50 https://github.com/danlovaj/linux s8001-charging
-          git cherry-pick FETCH_HEAD~6..FETCH_HEAD || {
-            git cherry-pick --abort 2>/dev/null || true
-            echo CHARGING_PICK_CONFLICT
-            exit 1
-          }
-      - name: Stack the J127 NVMe write patch
-        working-directory: linux
-        run: |
-          if git fetch --no-tags --depth 2 https://github.com/gogamid/linux baa8e5f078b8617c2460e568154ccc7940ac7655 2>/dev/null; then
-            git cherry-pick baa8e5f078b8617c2460e568154ccc7940ac7655 || {
-              git cherry-pick --abort 2>/dev/null || true
-              echo NVME_PICK_CONFLICT
-              exit 1
-            }
-          else
-            curl -fsSL "https://github.com/gogamid/linux/compare/33fa48a3e9007dca7a49f9abe3215c3adae09a99...baa8e5f078b8617c2460e568154ccc7940ac7655.diff" -o /tmp/j127-nvme-write.diff
-            git apply --check /tmp/j127-nvme-write.diff && git apply /tmp/j127-nvme-write.diff || { echo NVME_APPLY_FAILED; exit 1; }
-          fi
-      - name: Enable J127 audio (i2c2, mca0/mca2, nco, sio, both sound cards)
-        working-directory: linux
-        run: |
-          git apply --check "$GITHUB_WORKSPACE/orchard/.github/patches/j127-audio-enable.patch"
-          git apply "$GITHUB_WORKSPACE/orchard/.github/patches/j127-audio-enable.patch"
-          git diff --stat | tail -3
       - name: Install Orchard CLI and kernel toolchain
         working-directory: orchard
         run: |
