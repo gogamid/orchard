@@ -1,0 +1,35 @@
+--- a/arch/arm64/boot/dts/apple/s8001-j127.dts
++++ b/arch/arm64/boot/dts/apple/s8001-j127.dts
+@@ -17,4 +17,32 @@
+ /* ADT uart2/wlan module-instance */
+ &wifi {
+ 	brcm,board-type = "apple,simbaa";
+ };
++
++&i2c2 {
++	status = "okay";
++};
++
++&mca0 {
++	status = "okay";
++};
++
++&mca2 {
++	status = "okay";
++};
++
++&nco {
++	status = "okay";
++};
++
++&sio {
++	status = "okay";
++};
++
++&sound_headphones {
++	status = "okay";
++};
++
++&sound_speakers {
++	status = "okay";
++};
