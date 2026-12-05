@@ -1,0 +1,88 @@
+name: J127 charging test
+
+on:
+  push:
+    branches: [j127-charge-test]
+    paths: [.github/workflows/j127-charge-test.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: bash
+    env:
+      ORCHARD_BUILD_NATIVE: '1'
+      ORCHARD_BUILD_ENV_ID: debian-bookworm-arm64-llvm19
+      ORCHARD_CACHE_DIR: ${{ github.workspace }}/orchard/out/cache
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates curl git python3
+      - uses: actions/checkout@v4
+        with:
+          path: orchard
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          # OrchardLinux/linux#136 head: S8001 (A9X) Lightning charging, based
+          # on the v0.3.24 kernel pin 33fa48a3e9007dca7a49f9abe3215c3adae09a99.
+          repository: danlovaj/linux
+          ref: 990d8f44ea7b476baf28e8661f0fe1dc1bc8d923
+          path: linux
+          persist-credentials: false
+      - name: Install Orchard CLI and kernel toolchain
+        working-directory: orchard
+        run: |
+          mkdir -p "$RUNNER_TEMP/orchard-bin"
+          (
+            cd "$RUNNER_TEMP/orchard-bin"
+            release=https://github.com/OrchardLinux/tools/releases/download/v0.3.20
+            curl -fsSLO "$release/SHA256SUMS"
+            curl -fsSLO "$release/orchard-linux-aarch64"
+            grep -E '[[:space:]](\./)?orchard-linux-aarch64$' SHA256SUMS | sha256sum --check
+            install -m 755 orchard-linux-aarch64 orchard
+          )
+          printf '%s\n' "$RUNNER_TEMP/orchard-bin" >> "$GITHUB_PATH"
+          bash kernel/install-toolchain
+      - uses: actions/cache/restore@v4
+        with:
+          path: orchard/out/cache/ccache/kernel
+          key: j127-charge-ccache-${{ github.sha }}
+          restore-keys: |
+            j127-charge-ccache-
+            kernel-ccache-v1-apple-16k-
+      - name: Build the charging apple-16k kernel
+        working-directory: orchard
+        run: |
+          mkdir -p out/released-boot
+          (
+            cd out/released-boot
+            release=https://github.com/OrchardLinux/orchard/releases/download/v0.3.24
+            curl -fsSLO "$release/SHA256SUMS"
+            curl -fsSLO "$release/m1n1.bin"
+            curl -fsSLO "$release/pongo.bin"
+            grep -E '[[:space:]](\./)?(m1n1\.bin|pongo\.bin)$' SHA256SUMS | sha256sum --check
+          )
+          bin/orchard build --device j127 --cache "$ORCHARD_CACHE_DIR" \
+            --kernel "$GITHUB_WORKSPACE/linux" --loader "$PWD/out/released-boot/m1n1.bin" \
+            --pongo "$PWD/out/released-boot/pongo.bin" ./examples/hardware-check
+          build=examples/hardware-check/out/apple-16k
+          kernel_image=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["kernel"])' "$build/run.toml")
+          kernel_dir=$(dirname "$kernel_image")
+          test -s "$kernel_dir/Image.gz"
+          test -s "$kernel_dir/dtbs/s8001-j127.dtb"
+          # Orchard on the Mac assembles the boot payload directly from this bundle.
+          tar -C "$kernel_dir" -czf "$PWD/out/j127-charge-test-kernel.tar.gz" \
+            Image.gz dtbs kernel.release lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j127-charge-test-kernel
+          path: orchard/out/j127-charge-test-kernel.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
