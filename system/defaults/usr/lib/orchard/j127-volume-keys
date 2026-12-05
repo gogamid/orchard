@@ -106,7 +106,10 @@ def read_gain(card, control):
     result = amixer(card, 'sget', control)
     if result.returncode != 0:
         return None
-    match = re.search(r'Playback\s+(\d+)\s+\[', result.stdout)
+    # MAX98721 controls print "Mono: 10 [45%] [3.00dB]" (no "Playback");
+    # other ALSA controls print "Mono: Playback 10 [...]" or
+    # "Front Left: Playback 10 [...]". Take the raw value, not the Limits line.
+    match = re.search(r'(?:Playback|Mono)\s*:?[ \t]+(\d+)[ \t]+\[', result.stdout)
     return int(match.group(1)) if match else None
 
 

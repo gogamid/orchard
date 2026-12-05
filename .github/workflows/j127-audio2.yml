@@ -32,6 +32,7 @@ jobs:
         run: |
           python3 -c 'import pathlib, sys; compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], "exec")' \
             system/defaults/usr/lib/orchard/j127-volume-keys
+          python3 tests/test_j127_volume_keys.py
           sh -n system/defaults/usr/lib/systemd/system-generators/orchard-j127-volume-generator
       - uses: actions/checkout@v4
         with:
