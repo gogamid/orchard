@@ -1,0 +1,41 @@
+#!/bin/sh
+# Run on an installed J127 after updating Omarchy A. No automatic reboot.
+set -eu
+compat=/sys/firmware/devicetree/base/compatible
+if ! test -r "$compat" || ! tr '\000' '\n' < "$compat" | grep -Fxq apple,j127; then
+    echo 'Requires the iPad Pro A1673 (J127) running Linux.' >&2
+    exit 1
+fi
+conf=/etc/modprobe.d/90-orchard-j127-trial.conf
+option='options powervr exp_hw_support=1'
+case ${1:-report} in
+    enable)
+        test "$(id -u)" = 0 || { echo 'Run with sudo.' >&2; exit 1; }
+        modinfo -p powervr | grep -q '^exp_hw_support:' || {
+            echo 'Update the Orchard kernel first.' >&2; exit 1;
+        }
+        find -L /lib/firmware/apple -name 'gfx-s8001.bin*' -print | grep -q . || {
+            echo 'Missing A9X GPU firmware.' >&2; exit 1;
+        }
+        mkdir -p /etc/modprobe.d
+        (set -C; echo "$option" > "$conf")
+        echo 'Requested experimental support on next normal module load. Check report after launch.'
+        ;;
+    disable)
+        test "$(cat "$conf")" = "$option" || exit 1
+        rm -- "$conf"
+        echo 'Trial option removed for next module load.'
+        ;;
+    report)
+        uname -r
+        modprobe -c | grep '^options powervr ' || :
+        for f in /sys/module/powervr/parameters/exp_hw_support /sys/class/power_supply/*/status; do
+            if test -r "$f"; then echo "$f: $(cat "$f")"; fi
+        done
+        for d in drm net bluetooth sound video4linux power_supply; do
+            echo "$d: $(ls /sys/class/"$d" 2>/dev/null || :)"
+        done
+        grep '^N: Name=' /proc/bus/input/devices || :
+        ;;
+    *) echo 'Usage: j127-trial [report|enable|disable]' >&2; exit 2 ;;
+esac
